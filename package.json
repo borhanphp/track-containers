@@ -1,0 +1,13 @@
+{
+  "name": "track-container",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Container list by port and shipping line, from the Terminal49 API",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}
