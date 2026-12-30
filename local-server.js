@@ -11,8 +11,11 @@ const { default: handler } = await import('./handler.js'); // after .env, which 
 
 const PORT = Number(process.env.PORT) || 3049;
 const PAGES = {
-  '/': ['index.html', 'text/html'],
-  '/style.css': ['style.css', 'text/css'],
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/globe.js': ['globe.js', 'text/javascript; charset=utf-8'],
+  '/earth.jpg': ['earth.jpg', 'image/jpeg'],
 };
 
 const server = http.createServer(async (req, res) => {
@@ -21,7 +24,7 @@ const server = http.createServer(async (req, res) => {
   const [name, type] = PAGES[pathname];
   try {
     const content = await readFile(fromHere(`public/${name}`));
-    res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
     res.end(content);
   } catch (err) {
     console.error(err);

@@ -36,6 +36,7 @@ export function sampleDetails(id) {
       number: row.number,
       current_status: row.status,
       available_for_pickup: row.status === 'available',
+      pol_vessel_departed_at: row.departedAt,
       pod_arrived_at: row.arrivedAt,
       pickup_lfd: row.lastFreeDay,
       pod_timezone: row.timezone,
@@ -50,12 +51,16 @@ export function sampleDetails(id) {
       port_of_discharge_name: row.podName,
       pod_vessel_name: row.vessel,
       pod_voyage_number: row.voyage,
+      pol_etd_at: row.etdAt,
+      pol_timezone: row.polTimezone,
       pod_eta_at: row.etaAt,
       pod_timezone: row.timezone,
     },
     terminal: { name: row.terminal },
     events: [
-      { event: 'container.transport.vessel_departed', timestamp: daysFromNow(-20), location_locode: row.polCode, data_source: 'sample' },
+      row.departedAt
+        ? { event: 'container.transport.vessel_departed', timestamp: row.departedAt, location_locode: row.polCode, timezone: row.polTimezone, data_source: 'sample' }
+        : { event: 'container.transport.estimated.vessel_departed', timestamp: row.etdAt, location_locode: row.polCode, timezone: row.polTimezone, data_source: 'sample' },
       row.arrivedAt
         ? { event: 'container.transport.vessel_arrived', timestamp: row.arrivedAt, location_locode: row.podCode, timezone: row.timezone, data_source: 'sample' }
         : { event: 'container.transport.estimated.vessel_arrived', timestamp: row.etaAt, location_locode: row.podCode, timezone: row.timezone, data_source: 'sample' },
@@ -85,8 +90,11 @@ export function sampleContainers() {
       terminal: landed ? 'Sample Terminal' : null,
       vessel: 'SAMPLE VESSEL',
       voyage: `${100 + (i % 9)}E`,
+      departedAt: status === 'new' ? null : daysFromNow(-20 - (i % 5)),
+      etdAt: status === 'new' ? daysFromNow((i % 3) + 1) : null,
+      polTimezone: 'Asia/Singapore', // every sample loading port is within an hour of it
       arrivedAt: landed ? daysFromNow(-(i % 9) - 1) : null,
-      etaAt: landed ? null : daysFromNow((i % 14) + 2),
+      etaAt: landed ? null : daysFromNow((i % 14) + (status === 'new' ? 18 : 2)),
       timezone: podCode === 'USLAX' || podCode === 'USLGB' ? 'America/Los_Angeles' : 'America/New_York',
       lastFreeDay: status === 'available' ? daysFromNow((i % 5) + 1) : null,
       holds: status === 'not_available' ? ['customs'] : [],

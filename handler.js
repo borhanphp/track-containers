@@ -75,6 +75,29 @@ async function getLines() {
   }
 }
 
+// Where each port is, as code -> [latitude, longitude], for the globe. Ports that are not in ports.js are
+// looked up once and remembered. A port that can't be found is simply left off the globe.
+const places = new Map(PORTS.map(([code, , lat, lon]) => [code, [lat, lon]]));
+const MAX_PORT_LOOKUPS = 25; // per load, to stay well under the request limit; the rest wait for the next load
+
+async function getPlaces(containers) {
+  const codes = [...new Set(containers.flatMap((r) => [r.polCode, r.podCode]))].filter(Boolean);
+  if (API_KEY) {
+    const missing = codes.filter((code) => !places.has(code)).slice(0, MAX_PORT_LOOKUPS);
+    for (let i = 0; i < missing.length; i += PARALLEL_REQUESTS) {
+      await Promise.all(missing.slice(i, i + PARALLEL_REQUESTS).map(async (code) => {
+        try {
+          const { latitude, longitude } = (await callApi(`/ports/${encodeURIComponent(code)}`)).data.attributes;
+          places.set(code, latitude && longitude ? [Number(latitude), Number(longitude)] : null);
+        } catch (err) {
+          console.error(`Could not load the position of port ${code}: ${err.message}`);
+        }
+      }));
+    }
+  }
+  return Object.fromEntries(codes.filter((code) => places.get(code)).map((code) => [code, places.get(code)]));
+}
+
 const SIZE_WORDS = { high_cube: 'high cube' };
 
 // Port and shipping line are on the shipment, not on the container.
@@ -106,6 +129,9 @@ function toRow(container, included) {
     terminal: terminal.nickname || terminal.name || null,
     vessel: s.pod_vessel_name || null,
     voyage: s.pod_voyage_number || null,
+    departedAt: c.pol_vessel_departed_at || s.pol_atd_at || null,
+    etdAt: s.pol_etd_at || null,
+    polTimezone: s.pol_timezone || null,
     arrivedAt: c.pod_arrived_at || s.pod_ata_at || null,
     etaAt: s.pod_eta_at || null,
     timezone: c.pod_timezone || s.pod_timezone || null,
@@ -179,7 +205,7 @@ export default async function handler(req, res) {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Only GET is supported.' });
     if (url.pathname === '/api/containers') {
       const [list, lineOptions] = await Promise.all([getContainers(url.searchParams.has('refresh')), getLines()]);
-      return sendJson(res, 200, { ...list, options: { lines: lineOptions, ports: PORTS } });
+      return sendJson(res, 200, { ...list, places: await getPlaces(list.containers), options: { lines: lineOptions, ports: PORTS } });
     }
     const one = url.pathname.match(/^\/api\/containers\/([\w-]+)$/);
     if (one) return sendJson(res, 200, await fetchDetails(one[1]));
