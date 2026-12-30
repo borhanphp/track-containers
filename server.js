@@ -5,6 +5,7 @@ import http from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { createContainerFile } from './container-file.js';
 import { PORTS } from './ports.js';
 import { sampleContainers, sampleDetails, sampleLines } from './sample-data.js';
 
@@ -26,21 +27,27 @@ class ApiError extends Error {
   }
 }
 
-async function callApi(path) {
+async function callApi(path, body) {
   let res;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      headers: { Authorization: `Token ${API_KEY}`, Accept: 'application/vnd.api+json, application/json' },
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Token ${API_KEY}`,
+        Accept: 'application/vnd.api+json, application/json',
+        ...(body && { 'Content-Type': 'application/json' }),
+      },
+      body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (err) {
     throw new ApiError(502, `Could not reach Terminal49 (${err.name === 'TimeoutError' ? 'timed out' : err.message}).`);
   }
 
-  const body = await res.json().catch(() => null);
-  if (res.ok && body?.data) return body;
+  const reply = await res.json().catch(() => null);
+  if (res.ok && reply?.data) return reply;
 
-  const first = body?.errors?.[0];
+  const first = reply?.errors?.[0];
   const detail = first?.detail || first?.title || `HTTP ${res.status}`;
   if (res.status === 401 || res.status === 403) {
     throw new ApiError(
@@ -80,6 +87,17 @@ async function getLines() {
     console.error(`Could not load the shipping line list: ${err.message}`);
     return []; // the filter still lists the lines in your containers
   }
+}
+
+const containerFile = createContainerFile(fromHere('containers.csv'), fromHere('lookups.json'));
+
+// Predicts which line is moving a container. This does not start tracking it.
+async function predictLine(number) {
+  if (!API_KEY) throw new ApiError(400, 'Looking up a shipping line needs a Terminal49 API key in .env.');
+  const { data } = await callApi('/tracking_requests/infer_number', { number });
+  const { decision, selected } = data.attributes.shipping_line || {};
+  const found = decision !== 'no_prediction' && selected?.scac;
+  return { scac: found ? selected.scac : null, confidence: found ? selected.confidence : null };
 }
 
 const SIZE_WORDS = { high_cube: 'high cube' };
@@ -175,6 +193,23 @@ async function getContainers(refresh) {
   return cache;
 }
 
+async function readJson(req) {
+  // Other websites can't send this content type here without permission, so they can't use up lookups.
+  if (!String(req.headers['content-type']).startsWith('application/json')) throw new ApiError(415, 'Send JSON.');
+  let text = '';
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 100_000) throw new ApiError(413, 'Too much data.');
+  }
+  try { return JSON.parse(text); } catch { throw new ApiError(400, 'That is not valid JSON.'); }
+}
+
+const FILES = {
+  '/': ['index.html', 'text/html'],
+  '/file': ['file.html', 'text/html'],
+  '/style.css': ['style.css', 'text/css'],
+};
+
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
@@ -183,11 +218,25 @@ function sendJson(res, status, data) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    if (req.method === 'POST' && url.pathname === '/api/file/lookup') {
+      const { numbers } = (await readJson(req)) || {};
+      if (!Array.isArray(numbers)) throw new ApiError(400, 'Send a list of container numbers.');
+      return sendJson(res, 200, await containerFile.lookUp(numbers.map(String), predictLine));
+    }
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Only GET is supported.' });
-    if (url.pathname === '/') {
-      const html = await readFile(fromHere('public/index.html'));
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(html);
+    if (Object.hasOwn(FILES, url.pathname)) {
+      const [name, type] = FILES[url.pathname];
+      const content = await readFile(fromHere(`public/${name}`));
+      res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' });
+      return res.end(content);
+    }
+    if (url.pathname === '/api/file') {
+      const p = url.searchParams;
+      const [result, lines] = await Promise.all([
+        containerFile.search({ query: p.get('q') || '', line: p.get('line') || '', page: Number(p.get('page')) || 1 }),
+        getLines(),
+      ]);
+      return sendJson(res, 200, { ...result, lines });
     }
     if (url.pathname === '/api/containers') {
       const [list, lineOptions] = await Promise.all([getContainers(url.searchParams.has('refresh')), getLines()]);

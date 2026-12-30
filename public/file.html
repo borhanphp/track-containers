@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container file</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<style>
+  #rows tr { cursor: default; }
+  .number { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+  .bar-row #summary { flex: 1; margin: 0; }
+  .counts .count-row { grid-template-columns: minmax(0, 150px) 1fr 64px; }
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="Pages"><a href="/">Tracked containers</a><a href="/file" aria-current="page">Container file</a></nav>
+  <header><h1>Container file</h1></header>
+
+  <div id="error" class="notice error" role="alert" hidden></div>
+
+  <form class="filters" id="filters">
+    <label>Shipping line <select id="line"><option value="">All shipping lines</option></select></label>
+    <label>Container number <input id="search" type="search" placeholder="All or part of a number, such as MSMU68" autocomplete="off"></label>
+    <button id="clear" class="button" type="reset">Clear filters</button>
+  </form>
+
+  <section class="counts" aria-label="Container counts">
+    <div class="panel"><h2>Largest shipping lines in this search</h2><div id="count-line"></div></div>
+  </section>
+
+  <div id="result" class="notice" role="status" hidden></div>
+  <div class="bar-row">
+    <p id="summary" class="muted" role="status">Reading containers.csv…</p>
+    <button id="lookup" class="button" type="button" disabled>Look up lines on this page</button>
+    <button id="previous" class="button" type="button" disabled>Previous</button>
+    <button id="next" class="button" type="button" disabled>Next</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Container</th><th scope="col">Shipping line</th><th scope="col">How we know</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden></p>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const UNKNOWN = 'unknown';
+  const TOP = 8;
+  let data = null;
+  let page = 1;
+  let names = new Map();
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+  const lineName = (scac) => (scac === UNKNOWN ? 'Not known yet' : names.get(scac) || scac);
+  const showError = (message) => { $('error').textContent = message; $('error').hidden = !message; };
+
+  function howWeKnow(row) {
+    const { lookup } = row;
+    if (lookup?.scac) {
+      const date = new Date(lookup.checkedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+      return `Terminal49 prediction, ${Math.round(lookup.confidence * 100)}% confidence, ${date}`;
+    }
+    const prefix = row.number.slice(0, 4);
+    if (row.owner) return `Owner code ${prefix}`;
+    return lookup ? 'Terminal49 had no prediction' : `${prefix} is leased or not recognised. Needs a lookup.`;
+  }
+
+  function render() {
+    const selected = $('line').value;
+    const groups = Object.entries(data.counts).map(([scac, count]) => ({ scac, count, name: lineName(scac) }));
+    const known = groups.filter((g) => g.scac !== UNKNOWN);
+
+    const options = [...known].sort((a, b) => a.name.localeCompare(b.name));
+    if (selected && selected !== UNKNOWN && !data.counts[selected]) options.unshift({ scac: selected, count: 0, name: lineName(selected) });
+    $('line').replaceChildren(
+      el('option', { value: '', textContent: 'All shipping lines' }),
+      ...options.map((g) => el('option', { value: g.scac, textContent: `${g.name} (${g.count.toLocaleString()})` })),
+      el('option', { value: UNKNOWN, textContent: `Not known yet (${(data.counts[UNKNOWN] || 0).toLocaleString()})` }));
+    $('line').value = selected;
+
+    const top = known.sort((a, b) => b.count - a.count).slice(0, TOP);
+    $('count-line').replaceChildren(...top.map((g) => {
+      const bar = el('span', { className: 'bar' });
+      bar.style.width = `${(g.count / top[0].count) * 100}%`;
+      const button = el('button', { type: 'button', className: 'count-row' },
+        el('span', { className: 'name', textContent: g.name }), el('span', { className: 'track' }, bar),
+        el('span', { className: 'value', textContent: g.count.toLocaleString() }));
+      button.setAttribute('aria-pressed', String(g.scac === selected));
+      button.onclick = () => { $('line').value = g.scac === selected ? '' : g.scac; page = 1; load(); };
+      return button;
+    }));
+    if (!top.length) $('count-line').append(el('p', { className: 'muted', textContent: 'None.' }));
+
+    $('rows').replaceChildren(...data.rows.map((row) => {
+      const first = el('td', {}, el('span', { className: 'number', textContent: row.number }));
+      if (row.problem) first.append(el('small', { textContent: row.problem }));
+      const second = el('td', {}, lineName(row.line));
+      if (row.line !== UNKNOWN) second.append(el('small', { textContent: row.line }));
+      return el('tr', {}, first, second, el('td', { className: 'muted', textContent: howWeKnow(row) }));
+    }));
+
+    const from = (data.page - 1) * 50 + 1;
+    $('summary').textContent = data.matched
+      ? `${from.toLocaleString()} to ${(from + data.rows.length - 1).toLocaleString()} of ${data.matched.toLocaleString()} containers`
+      : '0 containers';
+    $('empty').hidden = data.matched > 0;
+    $('empty').textContent = 'No containers in the file match this search.';
+    $('previous').disabled = data.page <= 1;
+    $('next').disabled = data.page >= data.pages;
+    $('lookup').disabled = !toLookUp().length;
+  }
+
+  // Anything Terminal49 hasn't been asked about yet, including line-owned boxes, which another line may be carrying.
+  const toLookUp = () => data.rows.filter((r) => !r.lookup && !r.problem).map((r) => r.number);
+
+  let latest = 0;
+  async function load() {
+    $('result').hidden = true;
+    const request = ++latest;
+    try {
+      const res = await fetch('/api/file?' + new URLSearchParams({ q: $('search').value, line: $('line').value, page }));
+      const body = await res.json();
+      if (request !== latest) return; // a newer search has started
+      if (!res.ok) throw new Error(body.error);
+      if (body.missing) {
+        $('summary').textContent = '';
+        return showError('containers.csv was not found in the project folder.');
+      }
+      data = body;
+      page = body.page;
+      names = new Map([['SUDU', 'Hamburg Süd'], ...body.lines]); // Terminal49 predicts SUDU but doesn't list it
+      showError('');
+      render();
+    } catch (err) {
+      if (request === latest) showError(err instanceof TypeError ? 'Could not reach the dashboard server. Check that it is still running.' : err.message);
+    }
+  }
+
+  $('lookup').onclick = async () => {
+    $('lookup').disabled = true;
+    $('lookup').textContent = 'Looking up…';
+    let problem = '';
+    let result = '';
+    try {
+      const res = await fetch('/api/file/lookup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ numbers: toLookUp() }),
+      });
+      const body = await res.json();
+      problem = body.error || '';
+      if (body.done) result = `Looked up ${body.done} containers and found the shipping line for ${body.found}. They are now listed under those lines.`;
+    } catch {
+      problem = 'Could not reach the dashboard server. Check that it is still running.';
+    }
+    $('lookup').textContent = 'Look up lines on this page';
+    await load();
+    if (problem) showError(problem);
+    $('result').textContent = result;
+    $('result').hidden = !result;
+  };
+  let typing;
+  $('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { page = 1; load(); }, 250); };
+  $('line').onchange = () => { page = 1; load(); };
+  $('previous').onclick = () => { page--; load(); };
+  $('next').onclick = () => { page++; load(); };
+  $('filters').onsubmit = (e) => e.preventDefault();
+  $('filters').onreset = () => setTimeout(() => { $('line').value = ''; page = 1; load(); });
+  load();
+</script>
+</body>
+</html>

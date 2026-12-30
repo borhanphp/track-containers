@@ -5,88 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Containers</title>
 <link rel="icon" href="data:,">
-<style>
-  :root {
-    color-scheme: light;
-    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
-    --line: #e7e7e7; --control: #c2c2c2; --bar: #257de0; --hover: #f3f3f3;
-    --warn: #fbb315; --bad: #dc3c3d;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
-      --line: #303030; --control: #474747; --bar: #338ced; --hover: #242424;
-    }
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 1440px; margin: 0 auto; padding: 24px 16px 48px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
-  h1 { font-size: 22px; font-weight: 600; margin: 0; flex: 1; }
-  h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
-  button, input, select { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--bar); outline-offset: 1px; }
-  .muted { color: var(--ink-2); }
-  .button, input, select { height: 36px; background: var(--surface); border: 1px solid var(--control); border-radius: 6px; padding: 0 10px; }
-  .button:hover:not(:disabled) { background: var(--hover); }
-  .button:disabled { opacity: .55; cursor: default; }
-  .notice { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; }
-  .notice.error { border-left-color: var(--bad); }
-
-  .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 16px; }
-  .filters label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); flex: 1 1 170px; min-width: 0; }
-  .filters input, .filters select { width: 100%; color: var(--ink); font-size: 14px; }
-
-  .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-bottom: 20px; }
-  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
-  .count-row { display: grid; grid-template-columns: minmax(0, 150px) 1fr 40px; gap: 10px; align-items: center; width: 100%; min-height: 28px; padding: 2px 6px; border: 0; border-radius: 4px; background: none; text-align: left; }
-  .count-row:hover { background: var(--hover); }
-  .count-row[aria-pressed="true"] { background: var(--hover); font-weight: 600; }
-  .count-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .count-row .track { display: block; }
-  .count-row .bar { display: block; height: 10px; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
-  .count-row .value { text-align: right; font-variant-numeric: tabular-nums; }
-  .panel p { margin: 6px 6px 0; font-size: 13px; }
-
-  #summary { margin: 0 0 8px; }
-  .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
-  tbody tr:last-child td { border-bottom: 0; }
-  tbody tr:hover { background: var(--hover); }
-  th { font-weight: 600; font-size: 13px; }
-  th button { border: 0; background: none; padding: 0; font: inherit; }
-  th button:hover { text-decoration: underline; }
-  th[aria-sort="ascending"] button::after { content: " ↑"; }
-  th[aria-sort="descending"] button::after { content: " ↓"; }
-  td small { display: block; font-size: 12px; color: var(--ink-2); }
-  #rows tr { cursor: pointer; }
-  .open { border: 0; background: none; padding: 0; font-weight: 600; color: var(--bar); text-decoration: underline; text-underline-offset: 3px; }
-
-  dialog { width: min(980px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
-  dialog::backdrop { background: rgb(0 0 0 / .45); }
-  .detail-head { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
-  .detail-head h2 { flex: 1; margin: 0; font-size: 18px; }
-  #detail-body { padding: 4px 20px 24px; }
-  #detail-body h3 { margin: 22px 0 6px; font-size: 15px; font-weight: 600; }
-  #detail-body p { margin: 8px 0; }
-  .scroll { overflow-x: auto; }
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 0 28px; margin: 0; }
-  .fields > div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-  .fields dt { color: var(--ink-2); }
-  .fields dd { margin: 0; overflow-wrap: anywhere; }
-  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .check input { width: 16px; height: 16px; margin: 0; padding: 0; }
-  .fields .is-empty { display: none; }
-  .show-empty .fields .is-empty { display: grid; }
-  .empty { padding: 32px 16px; text-align: center; color: var(--ink-2); margin: 0; }
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
+  <nav aria-label="Pages"><a href="/" aria-current="page">Tracked containers</a><a href="/file">Container file</a></nav>
   <header>
     <h1>Containers</h1>
     <span id="loaded" class="muted"></span>
