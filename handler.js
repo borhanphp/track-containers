@@ -2,13 +2,8 @@
 // through local-server.js.
 // The API key stays here: Terminal49's docs say not to put it in browser code.
 
-import { fileURLToPath } from 'node:url';
-import { createContainerFile } from './container-file.js';
 import { PORTS } from './ports.js';
 import { sampleContainers, sampleDetails, sampleLines } from './sample-data.js';
-
-// On Vercel, any file read here must also be listed under includeFiles in vercel.json.
-const fromHere = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 const API_KEY = (process.env.TERMINAL49_API_KEY || '').trim();
 const API_URL = process.env.TERMINAL49_API_URL || 'https://api.terminal49.com/v2';
@@ -24,17 +19,11 @@ class ApiError extends Error {
   }
 }
 
-async function callApi(path, body) {
+async function callApi(path) {
   let res;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        Authorization: `Token ${API_KEY}`,
-        Accept: 'application/vnd.api+json, application/json',
-        ...(body && { 'Content-Type': 'application/json' }),
-      },
-      body: body && JSON.stringify(body),
+      headers: { Authorization: `Token ${API_KEY}`, Accept: 'application/vnd.api+json, application/json' },
       signal: AbortSignal.timeout(30_000),
     });
   } catch (err) {
@@ -84,17 +73,6 @@ async function getLines() {
     console.error(`Could not load the shipping line list: ${err.message}`);
     return []; // the filter still lists the lines in your containers
   }
-}
-
-const containerFile = createContainerFile(fromHere('containers.csv'), fromHere('lookups.json'));
-
-// Predicts which line is moving a container. This does not start tracking it.
-async function predictLine(number) {
-  if (!API_KEY) throw new ApiError(400, 'Looking up a shipping line needs a Terminal49 API key in .env.');
-  const { data } = await callApi('/tracking_requests/infer_number', { number });
-  const { decision, selected } = data.attributes.shipping_line || {};
-  const found = decision !== 'no_prediction' && selected?.scac;
-  return { scac: found ? selected.scac : null, confidence: found ? selected.confidence : null };
 }
 
 const SIZE_WORDS = { high_cube: 'high cube' };
@@ -190,17 +168,6 @@ async function getContainers(refresh) {
   return cache;
 }
 
-async function readJson(req) {
-  // Other websites can't send this content type here without permission, so they can't use up lookups.
-  if (!String(req.headers['content-type']).startsWith('application/json')) throw new ApiError(415, 'Send JSON.');
-  let text = '';
-  for await (const chunk of req) {
-    text += chunk;
-    if (text.length > 100_000) throw new ApiError(413, 'Too much data.');
-  }
-  try { return JSON.parse(text); } catch { throw new ApiError(400, 'That is not valid JSON.'); }
-}
-
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
@@ -209,20 +176,7 @@ function sendJson(res, status, data) {
 export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   try {
-    if (req.method === 'POST' && url.pathname === '/api/file/lookup') {
-      const { numbers } = (await readJson(req)) || {};
-      if (!Array.isArray(numbers)) throw new ApiError(400, 'Send a list of container numbers.');
-      return sendJson(res, 200, await containerFile.lookUp(numbers.map(String), predictLine));
-    }
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Only GET is supported.' });
-    if (url.pathname === '/api/file') {
-      const p = url.searchParams;
-      const [result, lines] = await Promise.all([
-        containerFile.search({ query: p.get('q') || '', line: p.get('line') || '', page: Number(p.get('page')) || 1 }),
-        getLines(),
-      ]);
-      return sendJson(res, 200, { ...result, lines });
-    }
     if (url.pathname === '/api/containers') {
       const [list, lineOptions] = await Promise.all([getContainers(url.searchParams.has('refresh')), getLines()]);
       return sendJson(res, 200, { ...list, options: { lines: lineOptions, ports: PORTS } });

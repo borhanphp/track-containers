@@ -12,7 +12,6 @@ const { default: handler } = await import('./handler.js'); // after .env, which 
 const PORT = Number(process.env.PORT) || 3049;
 const PAGES = {
   '/': ['index.html', 'text/html'],
-  '/file': ['file.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
 };
 

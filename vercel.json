@@ -4,11 +4,6 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "cleanUrls": true,
-  "functions": {
-    "api/index.js": {
-      "includeFiles": "{containers.csv,lookups.json}"
-    }
-  },
   "rewrites": [
     {
       "source": "/api/(.*)",
