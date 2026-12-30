@@ -156,7 +156,7 @@
       });
       const body = await res.json();
       problem = body.error || '';
-      if (body.done) result = `Looked up ${body.done} containers and found the shipping line for ${body.found}. They are now listed under those lines.`;
+      if (body.done) result = `Looked up ${body.done} containers and found the shipping line for ${body.found}. They are now listed under those lines.${body.saved ? '' : ' This server can\'t save them, so they will be forgotten when it restarts.'}`;
     } catch {
       problem = 'Could not reach the dashboard server. Check that it is still running.';
     }

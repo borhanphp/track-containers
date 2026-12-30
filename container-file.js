@@ -78,6 +78,17 @@ export function createContainerFile(csvPath, lookupsPath) {
     };
   }
 
+  // Vercel's disk is read-only, so there the answers last only until its server restarts.
+  async function save() {
+    try {
+      await writeFile(lookupsPath, JSON.stringify(lookups));
+      return true;
+    } catch (err) {
+      if (!['EROFS', 'EACCES', 'EPERM'].includes(err.code)) throw err;
+      return false;
+    }
+  }
+
   // Asks Terminal49 about each number. `ask` returns { scac, confidence }. Stops at the first error, but
   // keeps the answers it already has.
   async function lookUp(wanted, ask) {
@@ -100,9 +111,9 @@ export function createContainerFile(csvPath, lookupsPath) {
       }
     };
     await Promise.all(Array.from({ length: 5 }, worker));
-    if (done) await writeFile(lookupsPath, JSON.stringify(lookups));
+    const saved = done ? await save() : true;
     if (error && !done) throw error;
-    return { done, found, error: error?.message || null };
+    return { done, found, saved, error: error?.message || null };
   }
 
   return { search, lookUp };

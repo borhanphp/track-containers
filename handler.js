@@ -1,20 +1,17 @@
-// Serves the dashboard and reads containers from Terminal49.
+// Answers the dashboard's /api requests. Runs on Vercel through api/index.js, and on your own computer
+// through local-server.js.
 // The API key stays here: Terminal49's docs say not to put it in browser code.
 
-import http from 'node:http';
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createContainerFile } from './container-file.js';
 import { PORTS } from './ports.js';
 import { sampleContainers, sampleDetails, sampleLines } from './sample-data.js';
 
+// On Vercel, any file read here must also be listed under includeFiles in vercel.json.
 const fromHere = (path) => fileURLToPath(new URL(path, import.meta.url));
-if (existsSync(fromHere('.env'))) process.loadEnvFile(fromHere('.env'));
 
 const API_KEY = (process.env.TERMINAL49_API_KEY || '').trim();
 const API_URL = process.env.TERMINAL49_API_URL || 'https://api.terminal49.com/v2';
-const PORT = Number(process.env.PORT) || 3049;
 const MAX_CONTAINERS = Number(process.env.MAX_CONTAINERS) || 2000;
 const PAGE_SIZE = 50; // the most Terminal49 allows
 const PARALLEL_REQUESTS = 5;
@@ -204,18 +201,12 @@ async function readJson(req) {
   try { return JSON.parse(text); } catch { throw new ApiError(400, 'That is not valid JSON.'); }
 }
 
-const FILES = {
-  '/': ['index.html', 'text/html'],
-  '/file': ['file.html', 'text/html'],
-  '/style.css': ['style.css', 'text/css'],
-};
-
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
 }
 
-const server = http.createServer(async (req, res) => {
+export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'POST' && url.pathname === '/api/file/lookup') {
@@ -224,12 +215,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, await containerFile.lookUp(numbers.map(String), predictLine));
     }
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Only GET is supported.' });
-    if (Object.hasOwn(FILES, url.pathname)) {
-      const [name, type] = FILES[url.pathname];
-      const content = await readFile(fromHere(`public/${name}`));
-      res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' });
-      return res.end(content);
-    }
     if (url.pathname === '/api/file') {
       const p = url.searchParams;
       const [result, lines] = await Promise.all([
@@ -249,10 +234,4 @@ const server = http.createServer(async (req, res) => {
     if (!(err instanceof ApiError)) console.error(err);
     sendJson(res, err.status || 500, { error: err instanceof ApiError ? err.message : 'Something went wrong on the server. See its log.' });
   }
-});
-
-// Only this computer can open it, because the page has no login.
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Container dashboard: http://localhost:${PORT}`);
-  if (!API_KEY) console.log('No TERMINAL49_API_KEY set, so it is showing sample data.');
-});
+}
